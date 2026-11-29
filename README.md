@@ -1,3 +1,80 @@
 # StockGO
 
-CPU-first Go engine research project: selective PVS and incrementally updated neural evaluation.
+Experimental CPU-first Go engine inspired by the **search architecture** of Stockfish, not a port of Stockfish code. First milestone: a legal GTP engine with selective PVS and a compact, incrementally updated neural evaluator trained from original KataGo self-play tensors.
+
+## Status: 0.1.0 development baseline
+
+- C++20 engine, GTP v2, board sizes 2–19.
+- Area scoring, positional superko, no suicide; two passes end the game. Not Japanese scoring.
+- Iterative deepening, principal variation search (PVS), aspiration windows, history ordering and history-sensitive transposition table.
+- Adaptive tactical preservation: all legal captures, atari escapes and pass survive the quiet candidate cap. A quiet move cap makes this a **selective** search, not full-width minimax.
+- Experimental late move reductions behind --lmr; off by default. Null-move pruning, futility pruning, razor and quiescence are intentionally not enabled until Go-specific tests justify them.
+- Separate CPU neural evaluation and move-policy heads. Integer feature table and accumulators, float hidden/output heads. No GPU needed to play.
+- A hand-written baseline runs without weights. No trained weights or measured playing strength are included yet.
+- The neural network currently applies only on 19x19. Smaller boards use the baseline.
+- Initial implementation rebuilds group/liberty features after each accepted move and then updates the neural accumulators by feature differences. Incremental group updates, SIMD, and multithreading are future work.
+
+## Build (Windows / Linux)
+
+    cmake -S . -B build
+    cmake --build build --config Release
+    ctest --test-dir build -C Release --output-on-failure
+
+On single-config generators (Ninja/Make), configure with -DCMAKE_BUILD_TYPE=Release. Binary on Visual Studio: build/Release/stockgo.exe; on Linux/Ninja: build/stockgo.
+
+    build/Release/stockgo.exe --selftest
+
+Run GTP directly:
+
+    build/Release/stockgo.exe --time-ms 1000 --depth 6 --nodes 50000
+
+Enter:
+
+    name
+    version
+    boardsize 19
+    clear_board
+    komi 7.5
+    genmove b
+    quit
+
+Sabaki: add the compiled executable as an engine. Arguments:
+
+    --time-ms 1000 --depth 6 --nodes 50000
+
+After training, add --net "C:\absolute\path\stockgo-v1.nnue". Initial commands may be left empty. Diagnostic search output goes to stderr, not the GTP response stream. Time handling is a simple per-move cap, not a complete tournament clock manager. final_score uses the board as played and does not adjudicate dead stones; finish captures before passing. The baseline is for development, not competitive play.
+
+## Data: actual KataGo self-play
+
+The official archive includes daily NPZ tensors, not just SGF moves:
+https://katagoarchive.org/kata1/trainingdata/
+
+See https://katagoarchive.org/kata1/README.txt and https://katagoarchive.org/kata1/DISCLAIMER.txt.
+Data credit: David J. Wu (lightvector) and the KataGo distributed training contributors.
+We do not bundle or redistribute the archive. Check the source's terms before redistributing derivatives.
+
+    python -m pip install -r trainer/requirements.txt
+    python trainer/download.py --date 2025-05-01 --out data --max-files 4
+    python trainer/train.py --data data --out networks/stockgo-v1.nnue --device auto --epochs 3 --batch 256
+
+Choose a date actually listed in the archive index. Daily archives can be large; --max-files streams only the requested number of NPZ members, and 0 means all. More recent v7 data is preferred. You can also put your own unmodified official self-play NPZs under data/.
+
+The loader intentionally filters to 19x19, positional superko, no suicide, area scoring, no tax or encore, no button or asymmetric playout advantage, positive row weights. An archive may have relatively few qualifying rows. Unknown schemas are rejected rather than silently misinterpreted.
+
+CUDA and Intel XPU are supported when the installed PyTorch build provides those devices; use --device cuda, xpu, or cpu to force a choice. Install the appropriate PyTorch wheel for your GPU from https://pytorch.org/ before using the trainer. Resume with --resume networks/stockgo-v1.pt. A quick pipeline run can use --max-steps 100.
+
+## SGNNUE01 model
+
+Feature input: 361 points × 8 color/liberty buckets (own/opponent × 1/2/3/4+ liberties); empty points are inactive. Both perspectives share one sparse feature table. Each accumulator has 128 entries. The two clipped accumulators, relative komi and previous-pass flag feed a 64-unit clipped hidden layer, followed by value, score and 362-way policy heads. Ownership is an auxiliary training-only head.
+
+Weights: int16 feature table/bias scaled by 256, int32 sums, float32 dense heads; little-endian SGNNUE01 format. Exported size about 0.90 MB (decimal). QAT is enabled by default. The format is independent of KataGo model files and cannot load them directly.
+
+Targets from upstream trainingwrite.h: immediate MCTS win-loss C16/C17, lead C21, row/target weights C24–29, first policy channel and first ownership channel. Uses the game hash at C41 for a deterministic held-out split, and random dihedral symmetry augmentation. See:
+- https://github.com/lightvector/KataGo/blob/master/cpp/neuralnet/nninputs.cpp
+- https://github.com/lightvector/KataGo/blob/master/cpp/dataio/trainingwrite.h
+
+## Verification plan
+
+Run engine self-tests, tests/gtp_smoke.py, numerical export parity, and randomized legal-game differential testing before optimizing. Compare full-width vs selective PVS on small boards; test LMR independently and never use pass as a chess-style null move. Track teacher value/policy error, tactical accuracy and real match win rate with paired colors, equal wall-clock time and confidence intervals.
+
+This is an initial research implementation. No claim of KataGo/Leela Zero-level strength is made.

@@ -1,0 +1,10 @@
+build/
+__pycache__/
+*.npz
+*.tgz
+*.nnue
+*.pt
+*.pth
+data/
+networks/
+.venv/
