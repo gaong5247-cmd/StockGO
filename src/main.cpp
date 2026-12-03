@@ -44,15 +44,16 @@ void selftest(){
 }
 int main(int argc,char** argv){
     try{
-        Net net;Limits limits;
+        Net net;Limits limits;std::string nnueBackend="auto";
         for(int i=1;i<argc;++i){
             std::string arg=argv[i];
             if(arg=="--selftest"){selftest();return 0;}
             if(arg=="--lmr"){limits.lmr=true;continue;}
-            if(arg=="--help"){std::cout<<"StockGO --net FILE --time-ms N --depth N --nodes N --root-width N --width N [--lmr]\n";return 0;}
+            if(arg=="--help"){std::cout<<"StockGO --net FILE --time-ms N --depth N --nodes N --root-width N --width N [--lmr] [--nnue-backend auto|scalar|avx2]\n";return 0;}
             if(i+1>=argc)throw std::runtime_error("missing option value");
             std::string v=argv[++i];
             if(arg=="--net")net.load(v);
+            else if(arg=="--nnue-backend")nnueBackend=v;
             else if(arg=="--time-ms")limits.ms=std::clamp(std::stoi(v),1,600000);
             else if(arg=="--depth")limits.depth=std::clamp(std::stoi(v),1,20);
             else if(arg=="--nodes")limits.nodes=std::clamp<uint64_t>(std::stoull(v),1,1000000000);
@@ -60,9 +61,10 @@ int main(int argc,char** argv){
             else if(arg=="--width")limits.width=std::clamp(std::stoi(v),1,P);
             else throw std::runtime_error("unknown option "+arg);
         }
-        std::cerr<<"StockGO 0.1.0 | "<<(net.loaded?"NNUE loaded (19x19)":"heuristic baseline; no trained network")<<"\n";
+        net.backend=nnue::choose_backend(nnueBackend);
+        std::cerr<<"StockGO 0.1.1 | "<<(net.loaded?"NNUE loaded (19x19)":"heuristic baseline; no trained network")<<" | backend "<<nnue::name(net.backend)<<"\n";
         Board b;std::vector<Board> undo;std::array<int,3> clocks{};
-        const std::string commands="protocol_version name version known_command list_commands quit boardsize clear_board komi play genmove undo showboard final_score time_settings time_left stockgo_eval stockgo_time";
+        const std::string commands="protocol_version name version known_command list_commands quit boardsize clear_board komi play genmove undo showboard final_score time_settings time_left stockgo_eval stockgo_time stockgo_nnue_backend";
         std::string line;
         while(std::getline(std::cin,line)){
             auto comment=line.find('#');if(comment!=std::string::npos)line.resize(comment);
@@ -74,7 +76,7 @@ int main(int argc,char** argv){
                 auto known=[&](const std::string& c){return (" "+commands+" ").find(" "+c+" ")!=std::string::npos;};
                 if(cmd=="protocol_version")reply="2";
                 else if(cmd=="name")reply="StockGO";
-                else if(cmd=="version")reply="0.1.0";
+                else if(cmd=="version")reply="0.1.1";
                 else if(cmd=="list_commands"){reply=commands;std::replace(reply.begin(),reply.end(),' ','\n');}
                 else if(cmd=="known_command")reply=known(word())?"true":"false";
                 else if(cmd=="quit")quit=true;
@@ -100,6 +102,7 @@ int main(int argc,char** argv){
                     int c=color(word()),t=std::stoi(word()),stones=std::stoi(word());require(t>=0&&stones>=0,"invalid time");
                     clocks[c]=std::max(1,t*1000/std::max(1,stones?stones:30));
                 }else if(cmd=="stockgo_time")limits.ms=std::clamp(std::stoi(word()),1,600000);
+                else if(cmd=="stockgo_nnue_backend")reply=nnue::name(net.backend);
                 else if(cmd=="stockgo_eval")reply=std::to_string(net.eval(b,net.init(b)));
                 else if(cmd=="final_score"){
                     double v=b.areaScore();std::ostringstream o;

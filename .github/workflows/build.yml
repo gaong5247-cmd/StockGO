@@ -1,7 +1,7 @@
 name: Build and test StockGO
 on:
   push:
-    branches: [main]
+    branches: [main, nnue-turbo]
   pull_request:
   workflow_dispatch:
 
@@ -27,6 +27,13 @@ jobs:
         run: cmake --build build --config Release --parallel 2
       - name: CTest
         run: ctest --test-dir build -C Release --output-on-failure
+      - name: Linux scalar fallback
+        if: runner.os == 'Linux'
+        run: |
+          cmake -S . -B build/portable -DCMAKE_BUILD_TYPE=Release -DSTOCKGO_AVX2=OFF
+          cmake --build build/portable --parallel 2
+          ctest --test-dir build/portable --output-on-failure
+          python tests/gtp_smoke.py build/portable/stockgo
       - name: Linux GTP test
         if: runner.os == 'Linux'
         run: python tests/gtp_smoke.py build/stockgo

@@ -45,6 +45,12 @@ def main():
         expected = int(9900 * (.9 * math.tanh(.25) + .1 * math.tanh(-.5)))
         assert abs(int(o[0].split()[1]) - expected) <= 1, o
         assert o[0] == o[2], o
+        scalar = run(exe, ['stockgo_nnue_backend', 'stockgo_eval', 'quit'],
+                     '--net', str(path), '--nnue-backend', 'scalar')
+        assert scalar[0] == '= scalar' and scalar[1] == o[0], scalar
+        auto = run(exe, ['stockgo_nnue_backend', 'stockgo_eval', 'quit'],
+                   '--net', str(path), '--nnue-backend', 'auto')
+        assert auto[0] in ('= scalar', '= avx2') and auto[1] == o[0], auto
     print('GTP and NNUE file smoke tests passed')
 
 

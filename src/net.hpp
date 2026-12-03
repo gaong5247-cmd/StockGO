@@ -1,5 +1,6 @@
 #pragma once
 #include "board.hpp"
+#include "nnue_kernels.hpp"
 #include <fstream>
 #include <string>
 #include <limits>
@@ -7,9 +8,13 @@
 
 namespace sg {
 constexpr int F=P*8, H=128, D=64, I=2*H+2, SCALE=256;
-struct Acc { std::array<std::array<int32_t,H>,2> a{}; };
+using Acc = nnue::Accumulator;
+static_assert(F == nnue::Features && H == nnue::Half && D == nnue::Hidden && I == nnue::Inputs);
 struct Net {
     bool loaded=false;
+    nnue::Backend backend=nnue::choose_backend("auto");
+    std::vector<float> hiddenPacked, policyPacked;
+    std::array<float,nnue::MovePad> policyBiasPadded{};
     std::vector<int16_t> weights;
     std::array<int16_t,H> bias{};
     std::array<float,D*I> hiddenW{};
@@ -39,38 +44,52 @@ struct Net {
         if(!finite(hiddenW)||!finite(hiddenB)||!finite(valueW)||!finite(scoreW)||
            !finite(policyW)||!finite(policyB)||!std::isfinite(valueB)||!std::isfinite(scoreB))
             throw std::runtime_error("invalid NNUE floats");
-        loaded=true;
+        loaded=true;prepare();
     }
-    void delta(Acc& a,int p,int code,int sign) const {
-        if(!code)return;
-        for(int view=0;view<2;++view){
-            int idx=p*8+((code-1+4*view)%8);
-            const auto* w=weights.data()+idx*H;
-            for(int j=0;j<H;++j)a.a[view][j]+=sign*int(w[j]);
-        }
+    void prepare(){
+        // Transpose dense heads once at load time. The on-disk format does not change.
+        hiddenPacked.resize(I*D);
+        policyPacked.assign(D*nnue::MovePad,0.0f);
+        for(int j=0;j<I;++j)for(int i=0;i<D;++i)
+            hiddenPacked[j*D+i]=hiddenW[i*I+j];
+        for(int j=0;j<D;++j)for(int p=0;p<=P;++p)
+            policyPacked[j*nnue::MovePad+p]=policyW[p*D+j];
+        std::copy(policyB.begin(),policyB.end(),policyBiasPadded.begin());
+    }
+    void change(Acc& a,const uint8_t* old,const uint8_t* now) const {
+#ifdef SG_HAVE_AVX2
+        if(backend==nnue::Backend::Avx2){nnue::update_avx2(a,weights.data(),old,now);return;}
+#endif
+        nnue::update_scalar(a,weights.data(),old,now);
     }
     Acc init(const Board& b) const {
         Acc a;if(!loaded||b.size!=19)return a;
-        for(auto& x:a.a)for(int j=0;j<H;++j)x[j]=bias[j];
-        for(int p=0;p<P;++p)delta(a,p,b.feature[p],1);
+        for(auto& side:a.a)for(int j=0;j<H;++j)side[j]=bias[j];
+        const std::array<uint8_t,P> empty{};
+        change(a,empty.data(),b.feature.data());
         return a;
     }
     Acc update(const Acc& prev,const Board& old,const Board& now) const {
         Acc a=prev;if(!loaded||now.size!=19)return a;
-        for(int p=0;p<P;++p)if(old.feature[p]!=now.feature[p]){
-            delta(a,p,old.feature[p],-1);delta(a,p,now.feature[p],1);
-        }
+        change(a,old.feature.data(),now.feature.data());
         return a;
     }
     std::array<float,D> hidden(const Board& b,const Acc& a) const {
-        std::array<float,I> x{};int view=b.turn-1;
-        for(int j=0;j<H;++j){
-            x[j]=std::clamp(a.a[view][j]/float(SCALE),0.0f,1.0f);
-            x[H+j]=std::clamp(a.a[1-view][j]/float(SCALE),0.0f,1.0f);
-        }
+        alignas(32) std::array<float,I> x{};int view=b.turn-1;
+#ifdef SG_HAVE_AVX2
+        if(backend==nnue::Backend::Avx2)nnue::activate_avx2(a,view,x.data());
+        else
+#endif
+        nnue::activate_scalar(a,view,x.data());
         x[2*H]=std::clamp(float((b.turn==WHITE?b.komi:-b.komi)/20.0),-4.0f,4.0f);
         x[2*H+1]=b.passes>0?1.0f:0.0f;
         std::array<float,D> z{};
+#ifdef SG_HAVE_AVX2
+        if(backend==nnue::Backend::Avx2&&!hiddenPacked.empty()){
+            nnue::hidden_avx2(x.data(),hiddenPacked.data(),hiddenB.data(),z.data());
+            return z;
+        }
+#endif
         for(int i=0;i<D;++i){
             float v=hiddenB[i];for(int j=0;j<I;++j)v+=hiddenW[i*I+j]*x[j];
             z[i]=std::clamp(v,0.0f,1.0f);
@@ -83,11 +102,18 @@ struct Net {
         for(int i=0;i<D;++i){v+=valueW[i]*z[i];s+=scoreW[i]*z[i];}
         return int(9900*(0.9f*std::tanh(v)+0.1f*std::tanh(s)));
     }
-    std::array<float,P+1> policy(const Board& b,const Acc& a) const {
+    std::array<float,P+1> policy(const Board& b,const Acc& a,bool candidatesOnly=false) const {
         std::array<float,P+1> out{};
         if(!loaded||b.size!=19)return out;
         auto z=hidden(b,a);
+#ifdef SG_HAVE_AVX2
+        if(backend==nnue::Backend::Avx2&&!policyPacked.empty()){
+            nnue::policy_avx2(z.data(),policyPacked.data(),policyBiasPadded.data(),candidatesOnly?b.stones.data():nullptr,out.data());
+            return out;
+        }
+#endif
         for(int p=0;p<=P;++p){
+            if(candidatesOnly&&p<P&&b.stones[p])continue;
             float s=policyB[p];for(int j=0;j<D;++j)s+=policyW[p*D+j]*z[j];out[p]=s;
         }
         return out;

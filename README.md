@@ -2,7 +2,7 @@
 
 Experimental CPU-first Go engine inspired by the **search architecture** of Stockfish, not a port of Stockfish code. First milestone: a legal GTP engine with selective PVS and a compact, incrementally updated neural evaluator trained from original KataGo self-play tensors.
 
-## Status: 0.1.0 development baseline
+## Status: 0.1.1 NNUE Turbo (experimental)
 
 - C++20 engine, GTP v2, board sizes 2–19.
 - Area scoring, positional superko, no suicide; two passes end the game. Not Japanese scoring.
@@ -12,7 +12,11 @@ Experimental CPU-first Go engine inspired by the **search architecture** of Stoc
 - Separate CPU neural evaluation and move-policy heads. Integer feature table and accumulators, float hidden/output heads. No GPU needed to play.
 - A hand-written baseline runs without weights. No trained weights or measured playing strength are included yet.
 - The neural network currently applies only on 19x19. Smaller boards use the baseline.
-- Initial implementation rebuilds group/liberty features after each accepted move and then updates the neural accumulators by feature differences. Incremental group updates, SIMD, and multithreading are future work.
+- The AVX2 evaluator detects changed features in 32-point chunks, updates both int32 accumulators, and computes transposed sparse affine layers in parallel. Portable scalar fallback remains available. Group/liberty tracking still rebuilds after each accepted move; incremental group updates and multithreading remain future work.
+
+## NNUE Turbo
+
+Existing SGNNUE01 weights (including NNUE v0.6.1 local trainer exports) load unchanged. No retraining required. Runtime AVX2 detection, integer-safe accumulator updates, SIMD clipped activation and packed/sparse float heads preserve the evaluation function. Use `--nnue-backend auto|scalar|avx2`; unsupported forced AVX2 reports an error. GTP `stockgo_nnue_backend` reports the selected backend. See [technical notes and benchmark](docs/nnue-turbo.md).
 
 ## Build (Windows / Linux)
 

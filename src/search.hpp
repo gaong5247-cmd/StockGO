@@ -23,7 +23,7 @@ struct Search {
     }
     struct Candidate {int move;float rank;bool tactical;};
     std::vector<Candidate> candidates(const Board& b,const Acc& a) const {
-        auto pol=net.policy(b,a);bool nn=net.loaded&&b.size==19;
+        auto pol=net.policy(b,a,true);bool nn=net.loaded&&b.size==19;
         std::vector<Candidate> v;
         for(int p=0;p<P;++p)if(b.on(p)&&!b.stones[p]){
             int friendly=0,enemy=0,empty=0,capture=0,save=0,adj=0;
