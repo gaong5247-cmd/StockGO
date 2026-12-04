@@ -46,6 +46,15 @@ void selftest(){
 int main(int argc,char** argv){
     try{
         Net net;Limits limits;limits.lmr=true;std::string nnueBackend="auto",searchMode="tactical";bool lmrExplicit=false;
+        // Named release aliases select a default profile without extra arguments.
+        // The explicit --search switch remains authoritative.
+        std::string executable=lower(argc>0?argv[0]:"stockgo");
+        const auto slash=executable.find_last_of("/\\");
+        if(slash!=std::string::npos)executable.erase(0,slash+1);
+        const bool namedClassic=executable=="stockgo-classic"||executable=="stockgo-classic.exe";
+        const bool namedTactical=executable=="stockgo-tactical"||executable=="stockgo-tactical.exe";
+        if(namedClassic)searchMode="classic";
+        const bool namedProfile=namedClassic||namedTactical;
         for(int i=1;i<argc;++i){
             std::string arg=argv[i];
             if(arg=="--selftest"){selftest();return 0;}
@@ -82,7 +91,7 @@ int main(int argc,char** argv){
                 auto word=[&](){std::string s;if(!(in>>s))throw std::runtime_error("missing argument");return s;};
                 auto known=[&](const std::string& c){return (" "+commands+" ").find(" "+c+" ")!=std::string::npos;};
                 if(cmd=="protocol_version")reply="2";
-                else if(cmd=="name")reply="StockGO";
+                else if(cmd=="name")reply=namedProfile?(searchMode=="classic"?"StockGO Classic":"StockGO Tactical"):"StockGO";
                 else if(cmd=="version")reply="0.1.3";
                 else if(cmd=="list_commands"){reply=commands;std::replace(reply.begin(),reply.end(),' ','\n');}
                 else if(cmd=="known_command")reply=known(word())?"true":"false";

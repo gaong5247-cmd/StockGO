@@ -1,7 +1,7 @@
 name: Build and test StockGO
 on:
   push:
-    branches: [main, nnue-turbo, nnue-relational, tactical-search]
+    branches: [main, nnue-turbo, nnue-relational, tactical-search, dual-engines]
   pull_request:
   workflow_dispatch:
 
@@ -40,10 +40,23 @@ jobs:
       - name: Windows GTP test
         if: runner.os == 'Windows'
         run: python tests/gtp_smoke.py build/Release/stockgo.exe
+      - name: Package Windows profiles
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/bin | Out-Null
+          Copy-Item build/Release/stockgo.exe dist/bin/stockgo-classic.exe
+          Copy-Item build/Release/stockgo.exe dist/bin/stockgo-tactical.exe
+          python tests/profile_smoke.py dist/bin/stockgo-classic.exe dist/bin/stockgo-tactical.exe
+      - name: Package Linux profiles
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p dist/bin
+          cp build/stockgo dist/bin/stockgo-classic
+          cp build/stockgo dist/bin/stockgo-tactical
+          python tests/profile_smoke.py dist/bin/stockgo-classic dist/bin/stockgo-tactical
       - uses: actions/upload-artifact@v4
         with:
-          name: stockgo-${{ runner.os }}
-          path: |
-            build/stockgo
-            build/Release/stockgo.exe
+          name: stockgo-dual-${{ runner.os }}
+          path: dist
           if-no-files-found: error

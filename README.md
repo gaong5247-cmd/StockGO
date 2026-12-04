@@ -14,6 +14,10 @@ Experimental CPU-first Go engine inspired by the **search architecture** of Stoc
 - The neural network currently applies only on 19x19. Smaller boards use the baseline.
 - The AVX2 evaluator detects changed features in 32-point chunks, updates both int32 accumulators, and computes transposed sparse affine layers in parallel. Portable scalar fallback remains available. Group/liberty tracking still rebuilds after each accepted move; incremental group updates and multithreading remain future work.
 
+## Separate executables
+
+The dual-profile release contains `bin/stockgo-classic.exe` (classic default) and `bin/stockgo-tactical.exe` (tactical default). Both load identical SGNNUE01/02 weights. The named profiles report distinct GTP names; `--search` still overrides the default.
+
 ## Tactical Search
 
 The default experimental tactical PVS uses lazy board generation, policy-aware ordering, bounded capture/escape quiescence, one large-group extension per line, selective LMR with re-search, history/killer ordering, and conservative winning second-pass handling. Use `--search classic` to reproduce the prior search strategy with the same rule-compatible board optimizations. See [technical notes](docs/tactical-search.md). Existing SGNNUE01/02 files are unchanged.
