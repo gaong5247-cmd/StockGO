@@ -1,7 +1,7 @@
 name: Build and test StockGO
 on:
   push:
-    branches: [main, nnue-turbo, nnue-relational, tactical-search, dual-engines]
+    branches: [main, nnue-turbo, nnue-relational, tactical-search, dual-engines, expressive-nnue]
   pull_request:
   workflow_dispatch:
 
@@ -45,18 +45,18 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist/bin | Out-Null
-          Copy-Item build/Release/stockgo.exe dist/bin/stockgo-classic.exe
-          Copy-Item build/Release/stockgo.exe dist/bin/stockgo-tactical.exe
-          python tests/profile_smoke.py dist/bin/stockgo-classic.exe dist/bin/stockgo-tactical.exe
+          Copy-Item build/Release/stockgo.exe dist/bin/stockgo-classic-v3.exe
+          Copy-Item build/Release/stockgo.exe dist/bin/stockgo-tactical-v3.exe
+          python tests/profile_smoke.py dist/bin/stockgo-classic-v3.exe dist/bin/stockgo-tactical-v3.exe
       - name: Package Linux profiles
         if: runner.os == 'Linux'
         run: |
           mkdir -p dist/bin
-          cp build/stockgo dist/bin/stockgo-classic
-          cp build/stockgo dist/bin/stockgo-tactical
-          python tests/profile_smoke.py dist/bin/stockgo-classic dist/bin/stockgo-tactical
+          cp build/stockgo dist/bin/stockgo-classic-v3
+          cp build/stockgo dist/bin/stockgo-tactical-v3
+          python tests/profile_smoke.py dist/bin/stockgo-classic-v3 dist/bin/stockgo-tactical-v3
       - uses: actions/upload-artifact@v4
         with:
-          name: stockgo-dual-${{ runner.os }}
+          name: stockgo-expressive-${{ runner.os }}
           path: dist
           if-no-files-found: error

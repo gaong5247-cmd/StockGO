@@ -15,6 +15,7 @@ inline constexpr int Moves = 362;
 inline constexpr int MovePad = 368;
 inline constexpr int BoardPoints = 361;
 inline constexpr int Scale = 256;
+inline constexpr int Residual = 32;
 
 enum class Backend { Scalar, Avx2 };
 bool avx2_available() noexcept;
@@ -38,6 +39,8 @@ void update_avx2(Accumulator& acc, const int16_t* weights,
                  const uint8_t* before, const uint8_t* after) noexcept;
 void add_local_avx2(Accumulator& acc, const int16_t* weights, int p, uint16_t before, uint16_t after) noexcept;
 void activate_avx2(const Accumulator& acc, int view, float* x) noexcept;
+void activate_expressive_avx2(const Accumulator& acc,int view,const float* low,const float* high,float* x) noexcept;
+void residual_avx2(const float* x,const float* w1,const float* b1,const float* w2,const float* b2,float* out) noexcept;
 void hidden_avx2(const float* x, const float* packed, const float* bias,
                  float* z) noexcept;
 // Null occupancy means return every policy logit. Otherwise skip occupied

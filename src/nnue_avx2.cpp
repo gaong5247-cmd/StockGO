@@ -96,6 +96,33 @@ void activate_avx2(const Accumulator& acc, int view, float* x) noexcept {
     }
 }
 
+void activate_expressive_avx2(const Accumulator& acc,int view,const float* low,const float* high,float* x) noexcept {
+    const auto zero=_mm256_setzero_ps(),one=_mm256_set1_ps(1),neg=_mm256_set1_ps(-3),three=_mm256_set1_ps(3);
+    const auto inv=_mm256_set1_ps(1.0f/Scale);
+    for(int side=0;side<2;++side){
+        const auto* src=acc.a[side==0?view:1-view].data();
+        for(int j=0;j<Half;j+=8){
+            auto raw=_mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(src+j))),inv);
+            auto core=_mm256_min_ps(_mm256_max_ps(raw,zero),one);
+            auto l=_mm256_max_ps(_mm256_min_ps(raw,zero),neg);
+            auto h=_mm256_min_ps(_mm256_max_ps(_mm256_sub_ps(raw,one),zero),three);
+            auto z=_mm256_add_ps(_mm256_add_ps(core,_mm256_mul_ps(l,_mm256_loadu_ps(low+j))),_mm256_mul_ps(h,_mm256_loadu_ps(high+j)));
+            _mm256_storeu_ps(x+side*Half+j,z);
+        }
+    }
+}
+void residual_avx2(const float* x,const float* w1,const float* b1,const float* w2,const float* b2,float* out) noexcept {
+    alignas(32) float r[Residual]{},delta[Hidden]{};
+    for(int b=0;b<Residual;b+=16)affine_tile<Hidden,Residual>(x,w1,b1,r,b);
+    const auto zero=_mm256_setzero_ps(),one=_mm256_set1_ps(1),neg=_mm256_set1_ps(-1);
+    for(int j=0;j<Residual;j+=8)_mm256_storeu_ps(r+j,_mm256_min_ps(_mm256_max_ps(_mm256_loadu_ps(r+j),zero),one));
+    for(int b=0;b<Hidden;b+=16)affine_tile<Residual,Hidden>(r,w2,b2,delta,b);
+    for(int j=0;j<Hidden;j+=8){
+        auto d=_mm256_min_ps(_mm256_max_ps(_mm256_loadu_ps(delta+j),neg),one);
+        _mm256_storeu_ps(out+j,_mm256_add_ps(_mm256_loadu_ps(x+j),d));
+    }
+}
+
 void hidden_avx2(const float* x, const float* packed, const float* bias,
                  float* z) noexcept {
     for (int block = 0; block < Hidden; block += 16)

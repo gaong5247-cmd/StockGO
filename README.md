@@ -94,3 +94,6 @@ Targets from upstream trainingwrite.h: immediate MCTS win-loss C16/C17, lead C21
 Run engine self-tests, tests/gtp_smoke.py, numerical export parity, and randomized legal-game differential testing before optimizing. Compare full-width vs selective PVS on small boards; test LMR independently and never use pass as a chess-style null move. Track teacher value/policy error, tactical accuracy and real match win rate with paired colors, equal wall-clock time and confidence intervals.
 
 This is an initial research implementation. No claim of KataGo/Leela Zero-level strength is made.
+
+### Expressive SGNNUE03 (0.1.4 experimental)
+The Expressive profiles `stockgo-classic-v3` and `stockgo-tactical-v3` accept SGNNUE01/02/03. The search algorithms and rules are unchanged. SGNNUE03 preserves the original incremental 128+128 accumulator and 64-unit dense core. It adds bounded learned low/high activation tails, a 64→32→64 residual branch, and a 28-feature, state-conditioned local policy correction. The appended float32 coefficients are 25,072 bytes; the total file is 2,034,664 bytes. Zero-initialized correction branches preserve older network predictions. SGNNUE03 is not supported by 0.1.3. The training patch warm-starts from an older trusted .pt checkpoint; model strength must be measured with same-time matches.

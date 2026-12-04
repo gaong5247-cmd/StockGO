@@ -61,6 +61,10 @@ def main():
               '--net',str(rel),'--nnue-backend','auto')
         assert z[0]=='= SGNNUE02' and z[1]==o[0] and z[3]==o[2],z
         assert len(z[4].split()[1:])==361
+        expr=pathlib.Path(d)/'expr.nnue'
+        expr.write_bytes(b'SGNNUE03'+rel.read_bytes()[8:]+bytes(4*(2*128+32*64+32+64*32+64+28*64+28)))
+        z3=run(exe,['stockgo_net_format','stockgo_eval','play b D4','stockgo_eval','quit'],'--net',str(expr))
+        assert z3[0]=='= SGNNUE03' and z3[1]==z[1] and z3[3]==z[3],z3
 
     for mode in ('classic','tactical'):
         x=run(exe,['stockgo_search_mode','boardsize 9','genmove b','quit'],'--search',mode,'--time-ms','20')

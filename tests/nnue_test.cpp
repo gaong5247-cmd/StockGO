@@ -15,9 +15,9 @@ namespace {
 void verify(bool ok, const char* what) {
     if (!ok) throw std::runtime_error(what);
 }
-void synthetic(Net& n,bool rel=false) {
+void synthetic(Net& n,bool rel=false,bool expr=false) {
     std::mt19937 r(72413);
-    n.loaded = true; n.relational=rel;
+    n.loaded = true; n.relational=rel;n.expressive=expr;
     n.weights.resize((F+(rel?RelFeatures:0))*H);
     // Deliberately broad int16 weights exercise safe 32-bit arithmetic.
     for (auto& w : n.weights) w = int16_t(int(r()%65536)-32768);
@@ -28,6 +28,7 @@ void synthetic(Net& n,bool rel=false) {
     fill(n.hiddenW); fill(n.hiddenB); fill(n.valueW); fill(n.scoreW);
     fill(n.policyW); fill(n.policyB);
     n.localPolicy.fill(0);if(rel)fill(n.localPolicy);
+    if(expr){fill(n.tailLow);fill(n.tailHigh);fill(n.resW1);fill(n.resB1);fill(n.resW2);fill(n.resB2);fill(n.shapeW);fill(n.shapeB);}
     n.prepare();
 }
 std::vector<Board> positions() {
@@ -125,6 +126,7 @@ int main(int argc,char** argv) {
         auto boards=positions();
         synthetic(*net);parity(*net,boards);
         synthetic(*net,true);parity(*net,boards);
+        synthetic(*net,true,true);parity(*net,boards);
         if(argc>1) {
             net->load(argv[1]);parity(*net,boards);
             if(argc>2&&std::string(argv[2])=="--bench")benchmark(*net,boards);

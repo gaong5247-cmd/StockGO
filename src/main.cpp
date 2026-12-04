@@ -51,8 +51,8 @@ int main(int argc,char** argv){
         std::string executable=lower(argc>0?argv[0]:"stockgo");
         const auto slash=executable.find_last_of("/\\");
         if(slash!=std::string::npos)executable.erase(0,slash+1);
-        const bool namedClassic=executable=="stockgo-classic"||executable=="stockgo-classic.exe";
-        const bool namedTactical=executable=="stockgo-tactical"||executable=="stockgo-tactical.exe";
+        const bool namedClassic=executable=="stockgo-classic"||executable=="stockgo-classic.exe"||executable=="stockgo-classic-v3"||executable=="stockgo-classic-v3.exe";
+        const bool namedTactical=executable=="stockgo-tactical"||executable=="stockgo-tactical.exe"||executable=="stockgo-tactical-v3"||executable=="stockgo-tactical-v3.exe";
         if(namedClassic)searchMode="classic";
         const bool namedProfile=namedClassic||namedTactical;
         for(int i=1;i<argc;++i){
@@ -78,9 +78,9 @@ int main(int argc,char** argv){
         }
         if(searchMode=="classic"&&!lmrExplicit)limits.lmr=false;
         net.backend=nnue::choose_backend(nnueBackend);
-        std::cerr<<"StockGO 0.1.3 | "<<(net.loaded?"NNUE loaded (19x19)":"heuristic baseline; no trained network")<<" | backend "<<nnue::name(net.backend)<<" | search "<<searchMode<<"\n";
+        std::cerr<<"StockGO 0.1.4 | "<<(net.loaded?"NNUE loaded (19x19)":"heuristic baseline; no trained network")<<" | backend "<<nnue::name(net.backend)<<" | search "<<searchMode<<"\n";
         Board b;std::vector<Board> undo;std::array<int,3> clocks{};
-        const std::string commands="protocol_version name version known_command list_commands quit boardsize clear_board komi play genmove undo showboard final_score time_settings time_left stockgo_eval stockgo_time stockgo_nnue_backend stockgo_net_format stockgo_local_features stockgo_search_mode";
+        const std::string commands="protocol_version name version known_command list_commands quit boardsize clear_board komi play genmove undo showboard final_score time_settings time_left stockgo_eval stockgo_time stockgo_nnue_backend stockgo_net_format stockgo_local_features stockgo_search_mode stockgo_policy";
         std::string line;
         while(std::getline(std::cin,line)){
             auto comment=line.find('#');if(comment!=std::string::npos)line.resize(comment);
@@ -92,7 +92,7 @@ int main(int argc,char** argv){
                 auto known=[&](const std::string& c){return (" "+commands+" ").find(" "+c+" ")!=std::string::npos;};
                 if(cmd=="protocol_version")reply="2";
                 else if(cmd=="name")reply=namedProfile?(searchMode=="classic"?"StockGO Classic":"StockGO Tactical"):"StockGO";
-                else if(cmd=="version")reply="0.1.3";
+                else if(cmd=="version")reply="0.1.4";
                 else if(cmd=="list_commands"){reply=commands;std::replace(reply.begin(),reply.end(),' ','\n');}
                 else if(cmd=="known_command")reply=known(word())?"true":"false";
                 else if(cmd=="quit")quit=true;
@@ -120,9 +120,13 @@ int main(int argc,char** argv){
                 }else if(cmd=="stockgo_time")limits.ms=std::clamp(std::stoi(word()),1,600000);
                 else if(cmd=="stockgo_search_mode")reply=searchMode;
                 else if(cmd=="stockgo_nnue_backend")reply=nnue::name(net.backend);
-                else if(cmd=="stockgo_net_format")reply=net.loaded?(net.relational?"SGNNUE02":"SGNNUE01"):"none";
+                else if(cmd=="stockgo_net_format")reply=net.loaded?(net.expressive?"SGNNUE03":net.relational?"SGNNUE02":"SGNNUE01"):"none";
                 else if(cmd=="stockgo_local_features"){
                     std::ostringstream o;for(int p=0;p<P;++p){if(p)o<<' ';o<<local_flags(b,p);}reply=o.str();
+                }
+                else if(cmd=="stockgo_policy"){
+                    auto policy=net.policy(b,net.init(b));std::ostringstream o;o<<std::setprecision(9);
+                    for(int p=0;p<=P;++p){if(p)o<<' ';o<<policy[p];}reply=o.str();
                 }
                 else if(cmd=="stockgo_eval")reply=std::to_string(net.eval(b,net.init(b)));
                 else if(cmd=="final_score"){
