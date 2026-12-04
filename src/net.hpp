@@ -1,6 +1,7 @@
 #pragma once
 #include "board.hpp"
 #include "nnue_kernels.hpp"
+#include "relational.hpp"
 #include <fstream>
 #include <string>
 #include <limits>
@@ -12,6 +13,9 @@ using Acc = nnue::Accumulator;
 static_assert(F == nnue::Features && H == nnue::Half && D == nnue::Hidden && I == nnue::Inputs);
 struct Net {
     bool loaded=false;
+    bool relational=false;
+    std::array<float,RelPerPoint> localPolicy{};
+    std::array<std::vector<float>,2> localPolicyLut;
     nnue::Backend backend=nnue::choose_backend("auto");
     std::vector<float> hiddenPacked, policyPacked;
     std::array<float,nnue::MovePad> policyBiasPadded{};
@@ -31,18 +35,20 @@ struct Net {
         std::ifstream in(path,std::ios::binary);
         if(!in)throw std::runtime_error("cannot open NNUE: "+path);
         char magic[8];read(in,magic,8);
-        if(std::memcmp(magic,"SGNNUE01",8)!=0)throw std::runtime_error("bad NNUE magic");
+        relational=std::memcmp(magic,"SGNNUE02",8)==0;
+        if(!relational&&std::memcmp(magic,"SGNNUE01",8)!=0)throw std::runtime_error("bad NNUE magic");
         uint32_t dims[4];read(in,dims,4);
-        if(dims[0]!=F||dims[1]!=H||dims[2]!=D||dims[3]!=SCALE)
+        if(dims[0]!=uint32_t(F+(relational?RelFeatures:0))||dims[1]!=H||dims[2]!=D||dims[3]!=SCALE)
             throw std::runtime_error("incompatible NNUE dimensions");
-        weights.resize(F*H);read(in,weights.data(),weights.size());read(in,bias.data(),H);
+        weights.resize((F+(relational?RelFeatures:0))*H);read(in,weights.data(),weights.size());read(in,bias.data(),H);
         read(in,hiddenW.data(),hiddenW.size());read(in,hiddenB.data(),D);
         read(in,valueW.data(),D);read(in,&valueB,1);read(in,scoreW.data(),D);read(in,&scoreB,1);
         read(in,policyW.data(),policyW.size());read(in,policyB.data(),P+1);
+        localPolicy.fill(0);if(relational)read(in,localPolicy.data(),RelPerPoint);
         if(in.peek()!=std::char_traits<char>::eof())throw std::runtime_error("trailing NNUE data");
         auto finite=[](const auto& v){return std::all_of(v.begin(),v.end(),[](float x){return std::isfinite(x);});};
         if(!finite(hiddenW)||!finite(hiddenB)||!finite(valueW)||!finite(scoreW)||
-           !finite(policyW)||!finite(policyB)||!std::isfinite(valueB)||!std::isfinite(scoreB))
+           !finite(policyW)||!finite(policyB)||!finite(localPolicy)||!std::isfinite(valueB)||!std::isfinite(scoreB))
             throw std::runtime_error("invalid NNUE floats");
         loaded=true;prepare();
     }
@@ -55,6 +61,13 @@ struct Net {
         for(int j=0;j<D;++j)for(int p=0;p<=P;++p)
             policyPacked[j*nnue::MovePad+p]=policyW[p*D+j];
         std::copy(policyB.begin(),policyB.end(),policyBiasPadded.begin());
+        if(relational)for(int view=0;view<2;++view){
+            localPolicyLut[view].resize(1<<RelPerPoint);
+            for(int mask=0;mask<(1<<RelPerPoint);++mask){
+                float v=0;for(int j=0;j<RelPerPoint;++j)if(mask&(1u<<((j+6*view)%RelPerPoint)))v+=localPolicy[j];
+                localPolicyLut[view][mask]=v;
+            }
+        }
     }
     void change(Acc& a,const uint8_t* old,const uint8_t* now) const {
 #ifdef SG_HAVE_AVX2
@@ -62,16 +75,43 @@ struct Net {
 #endif
         nnue::update_scalar(a,weights.data(),old,now);
     }
+    void local_delta(Acc& a,int p,uint16_t fresh) const {
+        const auto old=a.local[p];if(old==fresh)return;
+        const auto* w=weights.data()+F*H;
+#ifdef SG_HAVE_AVX2
+        if(backend==nnue::Backend::Avx2)nnue::add_local_avx2(a,w,p,old,fresh);
+        else
+#endif
+        nnue::add_local_scalar(a,w,p,old,fresh);
+        a.local[p]=fresh;
+    }
+    void local_update(Acc& a,const Board& old,const Board& now) const {
+        std::array<bool,P> dirty{};
+        auto mark=[&](int p){if(!dirty[p]){dirty[p]=true;local_delta(a,p,local_flags(now,p));}};
+        for(int p=0;p<P;++p)if(old.feature[p]!=now.feature[p]){
+            mark(p);now.neighbors(p,mark);
+        }
+    }
+    void add_local_policy(const Board& b,const Acc& a,std::array<float,P+1>& out,bool candidatesOnly) const {
+        if(!relational)return;
+        const auto& lut=localPolicyLut[b.turn-1];
+        for(int p=0;p<P;++p){
+            if(candidatesOnly&&b.stones[p])continue;
+            out[p]+=lut[a.local[p]];
+        }
+    }
     Acc init(const Board& b) const {
         Acc a;if(!loaded||b.size!=19)return a;
         for(auto& side:a.a)for(int j=0;j<H;++j)side[j]=bias[j];
         const std::array<uint8_t,P> empty{};
         change(a,empty.data(),b.feature.data());
+        if(relational)for(int p=0;p<P;++p)local_delta(a,p,local_flags(b,p));
         return a;
     }
     Acc update(const Acc& prev,const Board& old,const Board& now) const {
         Acc a=prev;if(!loaded||now.size!=19)return a;
         change(a,old.feature.data(),now.feature.data());
+        if(relational)local_update(a,old,now);
         return a;
     }
     std::array<float,D> hidden(const Board& b,const Acc& a) const {
@@ -109,14 +149,14 @@ struct Net {
 #ifdef SG_HAVE_AVX2
         if(backend==nnue::Backend::Avx2&&!policyPacked.empty()){
             nnue::policy_avx2(z.data(),policyPacked.data(),policyBiasPadded.data(),candidatesOnly?b.stones.data():nullptr,out.data());
-            return out;
+            add_local_policy(b,a,out,candidatesOnly);return out;
         }
 #endif
         for(int p=0;p<=P;++p){
             if(candidatesOnly&&p<P&&b.stones[p])continue;
             float s=policyB[p];for(int j=0;j<D;++j)s+=policyW[p*D+j]*z[j];out[p]=s;
         }
-        return out;
+        add_local_policy(b,a,out,candidatesOnly);return out;
     }
 };
 }

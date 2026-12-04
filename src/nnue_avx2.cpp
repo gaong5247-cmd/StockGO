@@ -70,6 +70,18 @@ void update_avx2(Accumulator& acc, const int16_t* weights,
         if (before[p] != after[p]) change(acc, weights, p, before[p], after[p]);
 }
 
+void add_local_avx2(Accumulator& acc,const int16_t* weights,int p,uint16_t before,uint16_t after) noexcept {
+    unsigned diff=before^after;
+    while(diff){
+        const int k=int(std::countr_zero(diff));diff&=diff-1;
+        const bool plus=(after&(1u<<k))!=0;
+        for(int v=0;v<2;++v){
+            const auto* w=weights+(p*12+(k+6*v)%12)*Half;
+            change_column(acc.a[v].data(),plus?nullptr:w,plus?w:nullptr);
+        }
+    }
+}
+
 void activate_avx2(const Accumulator& acc, int view, float* x) noexcept {
     const auto zero = _mm256_setzero_si256();
     const auto cap = _mm256_set1_epi32(Scale);

@@ -51,6 +51,17 @@ def main():
         auto = run(exe, ['stockgo_nnue_backend', 'stockgo_eval', 'quit'],
                    '--net', str(path), '--nnue-backend', 'auto')
         assert auto[0] in ('= scalar', '= avx2') and auto[1] == o[0], auto
+        # Zero relational coefficients preserve original net predictions.
+        rel=pathlib.Path(d)/'rel.nnue'
+        original=bytes(data)
+        rel.write_bytes(struct.pack('<8s4I',b'SGNNUE02',f+361*12,h,hidden,256)
+            +original[24:24+2*f*h]+bytes(2*361*12*h)
+            +original[24+2*f*h:]+bytes(12*4))
+        z=run(exe,['stockgo_net_format','stockgo_eval','play b D4','stockgo_eval','stockgo_local_features','quit'],
+              '--net',str(rel),'--nnue-backend','auto')
+        assert z[0]=='= SGNNUE02' and z[1]==o[0] and z[3]==o[2],z
+        assert len(z[4].split()[1:])==361
+
     print('GTP and NNUE file smoke tests passed')
 
 

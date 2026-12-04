@@ -1,7 +1,7 @@
 name: Build and test StockGO
 on:
   push:
-    branches: [main, nnue-turbo]
+    branches: [main, nnue-turbo, nnue-relational]
   pull_request:
   workflow_dispatch:
 

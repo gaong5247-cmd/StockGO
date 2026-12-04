@@ -2,7 +2,7 @@
 
 Experimental CPU-first Go engine inspired by the **search architecture** of Stockfish, not a port of Stockfish code. First milestone: a legal GTP engine with selective PVS and a compact, incrementally updated neural evaluator trained from original KataGo self-play tensors.
 
-## Status: 0.1.1 NNUE Turbo (experimental)
+## Status: 0.1.2 Relational NNUE (experimental)
 
 - C++20 engine, GTP v2, board sizes 2–19.
 - Area scoring, positional superko, no suicide; two passes end the game. Not Japanese scoring.
@@ -13,6 +13,10 @@ Experimental CPU-first Go engine inspired by the **search architecture** of Stoc
 - A hand-written baseline runs without weights. No trained weights or measured playing strength are included yet.
 - The neural network currently applies only on 19x19. Smaller boards use the baseline.
 - The AVX2 evaluator detects changed features in 32-point chunks, updates both int32 accumulators, and computes transposed sparse affine layers in parallel. Portable scalar fallback remains available. Group/liberty tracking still rebuilds after each accepted move; incremental group updates and multithreading remain future work.
+
+## Relational NNUE
+
+SGNNUE02 adds 12 local tactical flags per intersection (both colors), with an optional learned local policy term. Original SGNNUE01 files remain supported. Incremental local updates preserve the AVX2 evaluator. See [relational notes](docs/relational-nnue.md).
 
 ## NNUE Turbo
 

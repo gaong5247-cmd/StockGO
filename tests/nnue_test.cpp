@@ -15,10 +15,10 @@ namespace {
 void verify(bool ok, const char* what) {
     if (!ok) throw std::runtime_error(what);
 }
-void synthetic(Net& n) {
+void synthetic(Net& n,bool rel=false) {
     std::mt19937 r(72413);
-    n.loaded = true;
-    n.weights.resize(F*H);
+    n.loaded = true; n.relational=rel;
+    n.weights.resize((F+(rel?RelFeatures:0))*H);
     // Deliberately broad int16 weights exercise safe 32-bit arithmetic.
     for (auto& w : n.weights) w = int16_t(int(r()%65536)-32768);
     for (auto& w : n.bias) w = int16_t(int(r()%1024)-512);
@@ -27,6 +27,7 @@ void synthetic(Net& n) {
     };
     fill(n.hiddenW); fill(n.hiddenB); fill(n.valueW); fill(n.scoreW);
     fill(n.policyW); fill(n.policyB);
+    n.localPolicy.fill(0);if(rel)fill(n.localPolicy);
     n.prepare();
 }
 std::vector<Board> positions() {
@@ -57,7 +58,7 @@ void parity(Net& net,const std::vector<Board>& boards) {
         const auto& b=boards[i];
         net.backend=nnue::Backend::Scalar;
         auto a=net.init(b);
-        if(i%181)verify(net.update(last,boards[i-1],b).a==a.a,"scalar increment mismatch");
+        if(i%181){auto u=net.update(last,boards[i-1],b);verify(u.a==a.a&&u.local==a.local,"scalar increment mismatch");}
         auto z=net.hidden(b,a);
         auto v=net.eval(b,a);
         auto p=net.policy(b,a);
@@ -65,8 +66,8 @@ void parity(Net& net,const std::vector<Board>& boards) {
         if(have) {
             net.backend=nnue::Backend::Avx2;
             auto aa=net.init(b);
-            verify(a.a==aa.a,"AVX2 accumulator differs");
-            if(i%181)verify(net.update(last,boards[i-1],b).a==aa.a,"AVX2 increment mismatch");
+            verify(a.a==aa.a&&a.local==aa.local,"AVX2 accumulator differs");
+            if(i%181){auto u=net.update(last,boards[i-1],b);verify(u.a==aa.a&&u.local==aa.local,"AVX2 increment mismatch");}
             verify(net.hidden(b,aa)==z,"AVX2 hidden mismatch");
             verify(net.eval(b,aa)==v,"AVX2 evaluation mismatch");
             verify(net.policy(b,aa)==p,"AVX2 full policy mismatch");
@@ -123,6 +124,7 @@ int main(int argc,char** argv) {
         auto net=std::make_unique<Net>();
         auto boards=positions();
         synthetic(*net);parity(*net,boards);
+        synthetic(*net,true);parity(*net,boards);
         if(argc>1) {
             net->load(argv[1]);parity(*net,boards);
             if(argc>2&&std::string(argv[2])=="--bench")benchmark(*net,boards);

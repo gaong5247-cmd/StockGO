@@ -62,6 +62,17 @@ void update_scalar(Accumulator& acc, const int16_t* weights,
     }
 }
 
+void add_local_scalar(Accumulator& acc,const int16_t* weights,int p,uint16_t before,uint16_t after) noexcept {
+    const unsigned diff=before^after;
+    for(int k=0;k<12;++k)if(diff&(1u<<k)){
+        const int sign=(after&(1u<<k))?1:-1;
+        for(int v=0;v<2;++v){
+            const auto* w=weights+(p*12+(k+6*v)%12)*Half;
+            for(int j=0;j<Half;++j)acc.a[v][j]+=sign*int(w[j]);
+        }
+    }
+}
+
 void activate_scalar(const Accumulator& acc, int view, float* x) noexcept {
     for (int j = 0; j < Half; ++j) {
         x[j] = float(std::clamp(acc.a[view][j], 0, Scale)) / Scale;

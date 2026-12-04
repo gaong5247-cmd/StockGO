@@ -25,15 +25,18 @@ const char* name(Backend backend) noexcept;
 // within signed 32-bit even for a pathological but valid int16 file.
 struct alignas(32) Accumulator {
     std::array<std::array<int32_t, Half>, 2> a{};
+    std::array<uint16_t, BoardPoints> local{};
 };
 
 void update_scalar(Accumulator& acc, const int16_t* weights,
                    const uint8_t* before, const uint8_t* after) noexcept;
+void add_local_scalar(Accumulator& acc, const int16_t* weights, int p, uint16_t before, uint16_t after) noexcept;
 void activate_scalar(const Accumulator& acc, int view, float* x) noexcept;
 
 #ifdef SG_HAVE_AVX2
 void update_avx2(Accumulator& acc, const int16_t* weights,
                  const uint8_t* before, const uint8_t* after) noexcept;
+void add_local_avx2(Accumulator& acc, const int16_t* weights, int p, uint16_t before, uint16_t after) noexcept;
 void activate_avx2(const Accumulator& acc, int view, float* x) noexcept;
 void hidden_avx2(const float* x, const float* packed, const float* bias,
                  float* z) noexcept;
