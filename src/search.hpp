@@ -8,8 +8,8 @@ namespace sg {
 constexpr int INF=30000;
 enum Bound:uint8_t {EXACT,LOWER,UPPER};
 struct Entry {uint64_t key=0;int depth=-1,score=0,move=PASS;Bound bound=EXACT;};
-struct Limits {int ms=1000,depth=6,rootWidth=24,width=10;uint64_t nodes=50000;bool lmr=false;};
-struct Result {int move=PASS,score=0,depth=0;uint64_t nodes=0;};
+struct Limits {int ms=1000,depth=6,rootWidth=24,width=10;uint64_t nodes=50000;bool lmr=false;int qdepth=1,qwidth=5;bool extensions=true;};
+struct Result {int move=PASS,score=0,depth=0;uint64_t nodes=0,qnodes=0,cutoffs=0,reductions=0,researches=0,extensions=0;};
 struct Search {
     const Net& net;Limits lim;
     std::vector<Entry> tt=std::vector<Entry>(1<<16);

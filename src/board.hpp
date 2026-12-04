@@ -19,7 +19,8 @@ struct Board {
     int size=19, turn=BLACK, passes=0;
     double komi=7.5;
     std::array<uint8_t,P> stones{}, feature{};
-    std::array<uint16_t,P> libs{}, groupSize{};
+    std::array<uint16_t,P> libs{}, groupSize{},groupRep{};
+    bool hasAtari=false;
     uint64_t hash=0, path=0;
     std::vector<uint64_t> past{0};
 
@@ -46,10 +47,11 @@ struct Board {
         return g;
     }
     void refresh(){
-        libs.fill(0);groupSize.fill(0);feature.fill(0);
+        libs.fill(0);groupSize.fill(0);groupRep.fill(0);feature.fill(0);hasAtari=false;
         for(int p=0;p<P;++p)if(stones[p]&&!groupSize[p]){
-            auto g=collect(p);
+            auto g=collect(p);hasAtari|=g.liberties.size()==1;
             for(int q:g.stones){
+                groupRep[q]=uint16_t(p+1);
                 libs[q]=static_cast<uint16_t>(g.liberties.size());
                 groupSize[q]=static_cast<uint16_t>(g.stones.size());
                 feature[q]=static_cast<uint8_t>((stones[q]-1)*4+std::clamp<int>(libs[q],1,4));
@@ -73,13 +75,14 @@ struct Board {
         if(!possible)return false;
         out=*this;out.stones[p]=static_cast<uint8_t>(c);out.hash^=stoneKey(p,c);
         neighbors(p,[&](int q){
-            if(out.stones[q]!=other(c))return;
-            auto g=out.collect(q);
-            if(g.liberties.empty())for(int s:g.stones){
+            // The new move can only remove the last liberty of an adjacent
+            // enemy group that had one liberty before the move.
+            if(out.stones[q]!=other(c)||libs[q]!=1)return;
+            auto g=collect(q);
+            for(int s:g.stones){
                 out.stones[s]=0;out.hash^=stoneKey(s,other(c));
             }
         });
-        if(out.collect(p).liberties.empty())return false;
         if(std::find(past.begin(),past.end(),out.hash)!=past.end())return false;
         out.turn=other(c);out.passes=0;out.past.push_back(out.hash);
         out.path=mix(path^out.hash^mix(1000+c));

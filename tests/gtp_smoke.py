@@ -62,6 +62,9 @@ def main():
         assert z[0]=='= SGNNUE02' and z[1]==o[0] and z[3]==o[2],z
         assert len(z[4].split()[1:])==361
 
+    for mode in ('classic','tactical'):
+        x=run(exe,['stockgo_search_mode','boardsize 9','genmove b','quit'],'--search',mode,'--time-ms','20')
+        assert x[0]=='= '+mode and all(s.startswith('=') for s in x),x
     print('GTP and NNUE file smoke tests passed')
 
 

@@ -1,4 +1,5 @@
 #include "search.hpp"
+#include "tactical_search.hpp"
 #include <cctype>
 #include <iomanip>
 #include <sstream>
@@ -44,16 +45,21 @@ void selftest(){
 }
 int main(int argc,char** argv){
     try{
-        Net net;Limits limits;std::string nnueBackend="auto";
+        Net net;Limits limits;limits.lmr=true;std::string nnueBackend="auto",searchMode="tactical";bool lmrExplicit=false;
         for(int i=1;i<argc;++i){
             std::string arg=argv[i];
             if(arg=="--selftest"){selftest();return 0;}
-            if(arg=="--lmr"){limits.lmr=true;continue;}
-            if(arg=="--help"){std::cout<<"StockGO --net FILE --time-ms N --depth N --nodes N --root-width N --width N [--lmr] [--nnue-backend auto|scalar|avx2]\n";return 0;}
+            if(arg=="--lmr"){limits.lmr=true;lmrExplicit=true;continue;}
+            if(arg=="--no-lmr"){limits.lmr=false;lmrExplicit=true;continue;}
+            if(arg=="--no-extensions"){limits.extensions=false;continue;}
+            if(arg=="--help"){std::cout<<"StockGO --net FILE --time-ms N --depth N --nodes N --root-width N --width N [--search classic|tactical] [--lmr|--no-lmr] [--qdepth 0..2] [--qwidth N] [--no-extensions] [--nnue-backend auto|scalar|avx2]\n";return 0;}
             if(i+1>=argc)throw std::runtime_error("missing option value");
             std::string v=argv[++i];
             if(arg=="--net")net.load(v);
             else if(arg=="--nnue-backend")nnueBackend=v;
+            else if(arg=="--search"){if(v!="classic"&&v!="tactical")throw std::runtime_error("search must be classic or tactical");searchMode=v;}
+            else if(arg=="--qdepth")limits.qdepth=std::clamp(std::stoi(v),0,2);
+            else if(arg=="--qwidth")limits.qwidth=std::clamp(std::stoi(v),1,16);
             else if(arg=="--time-ms")limits.ms=std::clamp(std::stoi(v),1,600000);
             else if(arg=="--depth")limits.depth=std::clamp(std::stoi(v),1,20);
             else if(arg=="--nodes")limits.nodes=std::clamp<uint64_t>(std::stoull(v),1,1000000000);
@@ -61,10 +67,11 @@ int main(int argc,char** argv){
             else if(arg=="--width")limits.width=std::clamp(std::stoi(v),1,P);
             else throw std::runtime_error("unknown option "+arg);
         }
+        if(searchMode=="classic"&&!lmrExplicit)limits.lmr=false;
         net.backend=nnue::choose_backend(nnueBackend);
-        std::cerr<<"StockGO 0.1.2 | "<<(net.loaded?"NNUE loaded (19x19)":"heuristic baseline; no trained network")<<" | backend "<<nnue::name(net.backend)<<"\n";
+        std::cerr<<"StockGO 0.1.3 | "<<(net.loaded?"NNUE loaded (19x19)":"heuristic baseline; no trained network")<<" | backend "<<nnue::name(net.backend)<<" | search "<<searchMode<<"\n";
         Board b;std::vector<Board> undo;std::array<int,3> clocks{};
-        const std::string commands="protocol_version name version known_command list_commands quit boardsize clear_board komi play genmove undo showboard final_score time_settings time_left stockgo_eval stockgo_time stockgo_nnue_backend stockgo_net_format stockgo_local_features";
+        const std::string commands="protocol_version name version known_command list_commands quit boardsize clear_board komi play genmove undo showboard final_score time_settings time_left stockgo_eval stockgo_time stockgo_nnue_backend stockgo_net_format stockgo_local_features stockgo_search_mode";
         std::string line;
         while(std::getline(std::cin,line)){
             auto comment=line.find('#');if(comment!=std::string::npos)line.resize(comment);
@@ -76,7 +83,7 @@ int main(int argc,char** argv){
                 auto known=[&](const std::string& c){return (" "+commands+" ").find(" "+c+" ")!=std::string::npos;};
                 if(cmd=="protocol_version")reply="2";
                 else if(cmd=="name")reply="StockGO";
-                else if(cmd=="version")reply="0.1.2";
+                else if(cmd=="version")reply="0.1.3";
                 else if(cmd=="list_commands"){reply=commands;std::replace(reply.begin(),reply.end(),' ','\n');}
                 else if(cmd=="known_command")reply=known(word())?"true":"false";
                 else if(cmd=="quit")quit=true;
@@ -89,9 +96,9 @@ int main(int argc,char** argv){
                 }else if(cmd=="genmove"){
                     int c=color(word());Board root=b;root.turn=c;Limits l=limits;
                     if(clocks[c]>0)l.ms=std::min(l.ms,clocks[c]);
-                    Search s(net,l);auto r=s.run(root);Board next;
+                    Result r;if(searchMode=="classic"){Search s(net,l);r=s.run(root);}else{TacticalSearch s(net,l);r=s.run(root);}Board next;
                     require(b.play(r.move,c,next),"search returned illegal move");undo.push_back(b);b=std::move(next);
-                    reply=vertex(r.move,b.size);std::cerr<<"depth "<<r.depth<<" nodes "<<r.nodes<<" score "<<r.score<<" move "<<reply<<"\n";
+                    reply=vertex(r.move,b.size);std::cerr<<"depth "<<r.depth<<" nodes "<<r.nodes<<" score "<<r.score<<" move "<<reply<<" qnodes "<<r.qnodes<<" cuts "<<r.cutoffs<<" lmr "<<r.reductions<<" re "<<r.researches<<" ext "<<r.extensions<<"\n";
                 }else if(cmd=="undo"){require(!undo.empty(),"cannot undo");b=undo.back();undo.pop_back();}
                 else if(cmd=="time_settings"){
                     int main=std::stoi(word()),byo=std::stoi(word()),stones=std::stoi(word());
@@ -102,6 +109,7 @@ int main(int argc,char** argv){
                     int c=color(word()),t=std::stoi(word()),stones=std::stoi(word());require(t>=0&&stones>=0,"invalid time");
                     clocks[c]=std::max(1,t*1000/std::max(1,stones?stones:30));
                 }else if(cmd=="stockgo_time")limits.ms=std::clamp(std::stoi(word()),1,600000);
+                else if(cmd=="stockgo_search_mode")reply=searchMode;
                 else if(cmd=="stockgo_nnue_backend")reply=nnue::name(net.backend);
                 else if(cmd=="stockgo_net_format")reply=net.loaded?(net.relational?"SGNNUE02":"SGNNUE01"):"none";
                 else if(cmd=="stockgo_local_features"){
